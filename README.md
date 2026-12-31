@@ -1,0 +1,55 @@
+# conc.social
+
+A browser conc-jump game in Three.js, with its own characters, weapons, sounds, art and HUD. It plays one map, which is built in: `snwconc_r`, by Pikapoke. Reach the exit portal as fast as you can, with everyone else who is there.
+
+```bash
+npm install
+npm start
+```
+
+Then open http://localhost:8000.
+
+## One shared world
+
+Everyone who opens the page is in the same world straight away: no rooms, no lobby, no account. You see the other divers and their names. You cannot push, block, hurt or message each other: each browser runs only its own diver and draws the rest. When 150 people are in, the next ones open a second world.
+
+Divers report where they are 15 times a second while someone could see them and twice a second otherwise. In a crowd of more than 60 the rate drops, so one world never takes more than about 900 messages a second.
+
+Because nothing referees the runs, best times are what each player's browser reports.
+
+### Put it on the internet
+
+- **Cloudflare** (fits the free plan while small): `npm run deploy`, or connect the repository under Workers & Pages. `wrangler.jsonc` and `worker.mjs` are ready.
+- **Any Node host with WebSockets**: use the `Dockerfile` (not built or tested yet).
+- **Your own network**: `npm run host`. `npm start` alone only accepts connections from this computer.
+
+Settings for Node: `PORT`, `HOST`. On claude.ai the page uses the artifact's live room instead of a server.
+
+## The map
+
+`src/map.js` holds the original `snwconc_r.zip`, unchanged, author's notes included. After replacing the file in `maps/`, run `npm run bake`.
+
+## Rules and where they come from
+
+- Speeds, health, armour and grenade counts: `cl_dll/tf_defs.h` in Valve's Half-Life SDK (Scout and Medic)
+- Jump, hop limit, crouch and water: `pm_shared.c` in the same SDK
+- Conc launch, fuse, fall damage: Fortress Forever's source, whose authors measured TFC
+- Bags: what the map's own entities say (4 of each, back after half a second)
+- Not confirmed: throw speed and arc, how long you stay dizzy, and the Rigger's limit of 4 canisters
+
+## Files
+
+- `src/sea.js`: the shared world on the server, run by `serve.mjs` (Node) or `worker.mjs` (Cloudflare)
+- `src/crowd.js`, `src/wire.js`: the other divers, smooth movement, connections, message format
+- `src/progress.js`: the map of the climb, with everyone on it
+- `src/touch.js`: the thumbstick and buttons for phones and tablets
+- `src/ink.js`: the comic look: pen lines, flat light, outlines and shouts. Settings has the older retro looks too
+- `src/coach.js`: the first-dive lesson
+- `src/diver.js`, `src/dress.js`: the divers' shapes and animation, and what they can wear
+- `src/bsp.js`: reads zip, BSP v30 and WAD3; collision, lightmaps, map entities
+- `src/game.js`: movement, weapons, concs, stages (and an unused two-crew match mode with bots)
+- `src/paint.js`: low-res stand-in textures; `src/water.js`: water surface, underwater fog, caustics and wobble
+- `src/nav.js`: bot pathfinding, used only by that match mode
+- `src/view.js`, `src/audio.js`: generated art and sound
+- `art/`: icons, link preview picture (`og.jpg`) and app manifest. The link preview tags in `index.html` point at https://conc.social, so change them if the game lives elsewhere
+- `npm test`: engine checks (some on a second map, `test/2fort_conc.zip`, which is not in the repository; the test says where to get it), and 60 divers on a real server
