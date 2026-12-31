@@ -154,9 +154,9 @@ export class Game {
       if (n) this.reach(p, n); return;
     }
     if (this.course) {
-      const n = this.nextStage(p), s = this.world.stages[n], d = s && gap(s.p, p.p); if (s && (d < 90 || (!this.world.numbered && p.ground && d < 420 && abs(s.p[2] - p.p[2]) < 90 && this.world.trace(p.p, s.p).f === 1))) this.reach(p, n);
+      for (const n of this.ahead(p)) { const s = this.world.stages[n], d = gap(s.p, p.p); if ((d < 90 || (!this.world.numbered && p.ground && d < 420 && abs(s.p[2] - p.p[2]) < 90 && this.world.trace(p.p, s.p).f === 1))) this.reach(p, n); }
       if (this.world.finish.some(b => inside(p, b))) { const t = this.now(p), run = p.run; run.done = t - (run.start ?? t); if (!this.social) { this.emit('capture', { p }); return this.finish(p.team); }
-        if (!run.skipped) { p.caps++; p.best = min(p.best ?? 1e9, run.done); } this.emit('done', { p, time: run.done, skipped: !!run.skipped }); p.run = fresh(); return this.spawn(p); }
+        p.caps++; p.best = min(p.best ?? 1e9, run.done); this.emit('done', { p, time: run.done }); p.run = fresh(); return this.spawn(p); }
     }
     const c = CLASSES[p.cls];
     for (const s of this.supplies) if (this.time > s.ready && hypot(s.p[0] - p.p[0], s.p[1] - p.p[1]) < 36 && abs(s.p[2] + 30 - p.p[2]) < 60) {
@@ -166,8 +166,8 @@ export class Game {
     }
   }
   reach(p, n) { if (!this.course || n <= p.run.stage) return; p.run.stage = n; this.emit('stage', { p, n, text: this.world.stages[n]?.text || '' }); }
-  nextStage(p = this.me) { return Object.keys(this.world.stages).map(Number).filter(n => n > p.run.stage).sort((a, b) => a - b)[0]; }
-  skip(p = this.me) { const n = p && this.nextStage(p); if (p?.alive && this.course && n) { p.run.skipped = true; this.reach(p, n); this.spawn(p); } }
+  ahead(p) { return Object.keys(this.world.stages).map(Number).filter(n => n > p.run.stage).sort((a, b) => a - b); }
+  nextStage(p = this.me) { return this.ahead(p)[0]; }
   retry(p = this.me) { if (p?.alive && this.course) this.spawn(p); }
 
   // ---- weapons and grenades ----

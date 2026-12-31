@@ -145,7 +145,9 @@ export class BspWorld {
     for (const k in dest) { const p = this.settle([dest[k].p[0], dest[k].p[1], dest[k].p[2] + 36], false) || dest[k].p; dest[k].p = p; const n = this.stageOf(k); if (n) this.stages[n] = { text: this.stages[n]?.text || '', ...dest[k], p: this.trace(p, [p[0], p[1], p[2] - 512], 1).end }; } // some targets float: a stage starts on the floor below, or walking in would not count
     for (const t of this.teleports) t.to = dest[t.target]; this.teleports = this.teleports.filter(t => t.to);
     // Where to head for the finish: the trigger itself, or the highest portal that leads to it.
-    if (this.finish.length) { const m = this.finish[0], mid = [0, 1, 2].map(i => (m.lo[i] + m.hi[i]) / 2), via = this.teleports.filter(t => Math.hypot(t.to.p[0] - mid[0], t.to.p[1] - mid[1]) < 120).sort((a, b) => b.lo[2] - a.lo[2])[0]; this.exit = via ? [0, 1, 2].map(i => (via.lo[i] + via.hi[i]) / 2) : mid; }
+    if (this.finish.length) { const m = this.finish[0], mid = [0, 1, 2].map(i => (m.lo[i] + m.hi[i]) / 2), via = this.teleports.filter(t => Math.hypot(t.to.p[0] - mid[0], t.to.p[1] - mid[1]) < 120).sort((a, b) => b.lo[2] - a.lo[2])[0]; this.exit = via ? [0, 1, 2].map(i => (via.lo[i] + via.hi[i]) / 2) : mid;
+      // No shortcuts: only the exit portal leads to the finish, and only portals close to a stage lead to it. This map hides a way from stage 2 straight to the end.
+      if (this.course && via) this.teleports = this.teleports.filter(t => t === via || (Math.hypot(t.to.p[0] - mid[0], t.to.p[1] - mid[1]) >= 120 && (!this.stageOf(t.target) || Math.hypot(t.to.p[0] - (t.lo[0] + t.hi[0]) / 2, t.to.p[1] - (t.lo[1] + t.hi[1]) / 2) < 2000))); }
     this.spawns = sp; this.spawnYaw = yaw; this.supplies = supplies;
     this.cores = [0, 1].map(t => cores[t] || sp[t][0].slice()); this.caps = [0, 1].map(t => caps[t] || this.cores[t].slice());
   }
