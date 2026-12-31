@@ -15,7 +15,11 @@ Everyone who opens the page is in the same world straight away: no rooms, no lob
 
 Divers report where they are 15 times a second while someone could see them and twice a second otherwise. In a crowd of more than 60 the rate drops, so one world never takes more than about 900 messages a second.
 
-Because nothing referees the runs, best times are what each player's browser reports.
+### The finishers board
+
+Everyone who reaches the end is kept on one board, with their best time. There are no accounts: a random key in the browser says it is the same player, so clearing site data starts a new row. The server follows each run by the positions it receives. A run counts when it starts at the start, passes every stage, has no impossible jumps and ends at the exit. The server's own clock decides if the browser's time is more than a second shorter. This stops simple cheating, not a program that plays a believable run. Stages are never skippable.
+
+On Cloudflare the board is a Durable Object with a small database. On Node it is `data/board.db` (set `BOARD` to move it): back it up, and give Docker a volume for `/app/data`.
 
 ### Put it on the internet
 
@@ -23,7 +27,7 @@ Because nothing referees the runs, best times are what each player's browser rep
 - **Any Node host with WebSockets**: use the `Dockerfile` (not built or tested yet).
 - **Your own network**: `npm run host`. `npm start` alone only accepts connections from this computer.
 
-Settings for Node: `PORT`, `HOST`. On claude.ai the page uses the artifact's live room instead of a server.
+Settings for Node: `PORT`, `HOST`, `BOARD`. On claude.ai the page uses the artifact's live room instead of a server.
 
 ## The map
 
@@ -40,6 +44,7 @@ Settings for Node: `PORT`, `HOST`. On claude.ai the page uses the artifact's liv
 ## Files
 
 - `src/sea.js`: the shared world on the server, run by `serve.mjs` (Node) or `worker.mjs` (Cloudflare)
+- `src/board.js`: the finishers board and how runs are checked
 - `src/crowd.js`, `src/wire.js`: the other divers, smooth movement, connections, message format
 - `src/progress.js`: the map of the climb, with everyone on it
 - `src/touch.js`: the thumbstick and buttons for phones and tablets

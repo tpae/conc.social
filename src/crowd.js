@@ -2,7 +2,7 @@
 import { CLASSES } from './game.js'; import { RATE, POSE, packPose, readPose, readWho, text, bytes } from './wire.js';
 const now = () => performance.now(), gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), BUSY = 900; // messages a second that everyone in one world may send together
 export class Crowd {
-  constructor() { this.all = new Map(); this.list = []; this.state = 'looking'; this.events = []; this.link = null; this.last = 0; this.count = 0; this.spot = [0, 0, 0]; this.quiet = false; this.delay = 140; }
+  constructor() { this.all = new Map(); this.list = []; this.state = 'looking'; this.events = []; this.link = null; this.last = 0; this.count = 0; this.spot = [0, 0, 0]; this.quiet = false; this.delay = 140; this.key = null; this.board = null; this.mineBest = null; }
   get rate() { return Math.min(RATE, BUSY / this.size); } // how often a diver in view reports: less often in a big crowd, so a world can hold it
   get size() { return this.all.size + 1; }
   // ---- what the connection tells us ----
@@ -30,10 +30,12 @@ export class Crowd {
     }
   }
   // ---- telling others about me ----
-  share(me, away) {
+  share(me, away, force) { if (force) this.last = this.yaw = 0;
     const t = now(); if (!this.link || !me || t - this.last < 1000 / (this.quiet ? Math.min(2, this.rate) : this.rate) - 4) return; const still = !me.v.some(x => Math.abs(x) > 1) && !me.prime && me.yaw === this.yaw && me.pitch === this.tilt && away === this.idle && this.count === this.told; if (still && t - this.last < 1000) return;
     this.last = t; this.yaw = me.yaw; this.tilt = me.pitch; this.idle = away; this.told = this.count; this.link.pose(packPose({ t, p: me.p, v: me.v, yaw: me.yaw, pitch: me.pitch, up: me.alive, duck: me.duck, ground: me.ground, away, prime: me.prime?.kind === 'surge', n: this.count, at: this.spot }));
   }
+  run(t) { this.link?.run?.(t); } // 0 when my clock starts, my time when I reach the end: the server checks it for the finishers board
+  async refresh() { if (this.key && this.link?.run) try { const r = await fetch('./api/board'); if (r.ok) this.board = await r.json(); } catch {} }
   burst(at) { this.count++; this.spot = at; }
   tell(me) { const w = [me.name, me.cls, me.run.stage, me.best || 0, me.caps, me.look], k = JSON.stringify(w); this.mine = w; if (this.link && k !== this.said) { this.said = k; this.link.who(w); } }
 }
@@ -43,11 +45,11 @@ export class Crowd {
 function socket(crowd, url) {
   let ws, wait = 1000, hello; const open = () => {
     ws = new WebSocket(url); ws.binaryType = 'arraybuffer'; let mine = null; const later = setTimeout(() => ws.close(), 10000);
-    ws.onopen = () => ws.send(JSON.stringify({ join: crowd.mine }));
+    ws.onopen = () => ws.send(JSON.stringify({ join: crowd.mine, key: crowd.key }));
     ws.onmessage = e => {
       if (typeof e.data !== 'string') { for (let o = 0; o + POSE + 2 <= e.data.byteLength; o += POSE + 2) { const b = new Uint8Array(e.data, o, POSE + 2); crowd.pose(b[0] << 8 | b[1], readPose(b.subarray(2))); } return; }
-      const m = JSON.parse(e.data); if (m.you) { clearTimeout(later); mine = m.you; wait = 1000; crowd.clear(); for (const [id, ...w] of m.all) crowd.who(id, w, true); crowd.state = 'on'; crowd.said = null; crowd.link = { pose: b => ws.readyState === 1 && ws.bufferedAmount < 2e4 && ws.send(b), who: w => ws.readyState === 1 && ws.send(JSON.stringify({ who: w })) }; }
-      else if (m.in && m.in[0] !== mine) crowd.who(m.in[0], m.in.slice(1)); else if (m.out) crowd.gone(m.out);
+      const m = JSON.parse(e.data); if (m.you) { clearTimeout(later); mine = m.you; wait = 1000; crowd.clear(); for (const [id, ...w] of m.all) crowd.who(id, w, true); crowd.state = 'on'; crowd.said = null; crowd.link = { pose: b => ws.readyState === 1 && ws.bufferedAmount < 2e4 && ws.send(b), who: w => ws.readyState === 1 && ws.send(JSON.stringify({ who: w })), run: t => ws.readyState === 1 && ws.send(JSON.stringify({ run: t })) }; crowd.refresh(); }
+      else if (m.in && m.in[0] !== mine) crowd.who(m.in[0], m.in.slice(1), true); else if (m.mine) crowd.mineBest = m.mine; else if (m.ran) { if (m.ran.rank) crowd.mineBest = m.ran; crowd.events.push({ type: 'ran', ...m.ran }); } else if (m.made) { if (m.made[0] !== mine) crowd.events.push({ type: 'made', name: m.made[1], time: m.made[2], rank: m.made[3] }); setTimeout(() => crowd.refresh(), Math.random() * 1500); } else if (m.out) crowd.gone(m.out);
     };
     ws.onclose = () => { clearTimeout(later); crowd.link = null; crowd.clear(); crowd.state = 'lost'; setTimeout(open, wait * (.7 + Math.random() * .6)); wait = Math.min(15000, wait * 1.7); };
   }; open();

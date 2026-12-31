@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), esc = s => String(s).replace(/[&<>"
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem('conc.' + k) ?? localStorage.getItem('surgeline.' + k)) ?? d; } catch { return d; } }, set(k, v) { try { localStorage.setItem('conc.' + k, JSON.stringify(v)); } catch {} } };
 const callsign = () => `${pick(['Brisk', 'Salty', 'Copper', 'Lucky', 'Rusty', 'Quiet', 'Loopy', 'Frosty', 'Dizzy', 'Swift', 'Brassy', 'Mossy'])} ${pick(['Otter', 'Limpet', 'Heron', 'Puffin', 'Marlin', 'Urchin', 'Walrus', 'Gannet', 'Turbot', 'Narwhal', 'Cuttle', 'Tern'])}`;
 const opt = { look: 'ink', cls: 'skimmer', name: '', autohop: '0', sens: 1.2, fov: 95, vol: .6, ...store.get('options', {}) }; if (opt.skin !== 2) { opt.skin = 2; opt.look = 'ink'; } if (!CONCERS.includes(opt.cls)) opt.cls = 'skimmer'; opt.name = cleanName(opt.name); if (!opt.name || opt.name === 'You') opt.name = callsign();
-opt.wear = Array.isArray(opt.wear) ? readLook(opt.wear) : anyLook(); const save = () => store.set('options', opt), crowd = new Crowd();
+opt.wear = Array.isArray(opt.wear) ? readLook(opt.wear) : anyLook(); const save = () => store.set('options', opt), crowd = new Crowd(); crowd.key = store.get('key'); if (!/^[0-9a-f]{32}$/.test(crowd.key)) store.set('key', crowd.key = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('')); // tells the finishers board it is you again; never shown to anyone
 let map = null, world = null, game = null, me = null, live = false, dived = false, view, keys = {}, mouse = {}, slot = 0, last = 0, hurtT = 0, msgT = 0, eyeZ = 0, ducked = false, ease = 0, orbit = null, ticked = 0;
 try { view = new View($('c')); } catch { fail('This browser could not start WebGL, which the game needs.'); }
 function fail(t) { $('err').textContent = t; $('load').hidden = true; }
@@ -41,7 +41,7 @@ const restart = () => { me.run = { stage: 1, start: null, done: null }; game.spa
 var coach = new Coach($('coach'), done => { store.set('taught', true); me.run.start = null; say(done ? 'Off you go' : 'Go!', 'Your clock starts now. Reach the exit portal.'); });
 function resume() { live = true; keys = {}; mouse = {}; pads.clear(); $('pads').hidden = !fingers; if (fingers) wide(); document.body.classList.add('live'); $('menu').hidden = true; $('hud').hidden = false; document.activeElement?.blur(); if (!fingers) lock(); }
 function lock() { try { const r = $('c').requestPointerLock?.({ unadjustedMovement: true }); r?.catch?.(() => { try { $('c').requestPointerLock()?.catch?.(() => {}); } catch {} }); } catch {} }
-function pause() { if (!live) return; live = false; orbit = null; pads.clear(); $('pads').hidden = true; $('back').hidden = !fingers; document.body.classList.remove('live'); $('menu').hidden = false; $('hud').hidden = true; $('dive').textContent = 'Back in'; $('over').hidden = $('teach').hidden = false; if (document.pointerLockElement) document.exitPointerLock(); }
+function pause() { if (!live) return; live = false; orbit = null; pads.clear(); $('pads').hidden = true; $('back').hidden = !fingers; document.body.classList.remove('live'); $('menu').hidden = false; $('hud').hidden = true; crowd.refresh(); $('dive').textContent = 'Back in'; $('over').hidden = $('teach').hidden = false; if (document.pointerLockElement) document.exitPointerLock(); }
 
 // ---- input ----
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && !fingers) pause(); }); addEventListener('blur', () => { keys = {}; mouse = {}; pads.clear(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && fingers) pause(); });
@@ -59,11 +59,24 @@ function say(a, b = '', t = 4) { $('msg').innerHTML = `${esc(a)}<small>${esc(b)}
 function feed(h) { const d = document.createElement('div'); d.innerHTML = h; $('feed').append(d); while ($('feed').children.length > 4) $('feed').firstChild.remove(); setTimeout(() => d.remove(), 6000); }
 function event(e) {
   view.event(e, live ? me : null); if (e.ghost) { if (live) sound('surge', e.at, me.p, me.yaw, null, .45); return; }
+  if (e.type === 'stage' || e.type === 'warp') crowd.share(me, !live, true); if (e.type === 'done') crowd.run(e.time);
   if (e.type === 'surge') { crowd.burst(e.at.slice()); if (e.held) coach.burst(me.v[2], me.ground); } if (e.type === 'jump') coach.jump(); if (!live) return; const s = (n, at, a) => sound(n, at, me.p, me.yaw, a);
   if (e.type === 'fire') s(e.gun); else if (['step', 'jump', 'land', 'throw', 'prime', 'charge', 'swap', 'reload', 'supply', 'warp'].includes(e.type)) s(e.type); else if (['impact', 'bounce', 'blast', 'surge'].includes(e.type)) s(e.type, e.at);
   else if (e.type === 'kill') { s('down'); say('You went down', 'Back in a moment'); }
   else if (e.type === 'stage') { s('good'); if (!coach.on) say(`Stage ${e.n}`, e.text || (me.run.start !== null ? clock(game.time - me.run.start, 1) : '')); }
-  else if (e.type === 'done') { s('good'); say(`Course done in ${clock(e.time, 1)}`, `${record(e.time)} Map by Pikapoke.`, 9); } // the credit is the map's own finish message
+  else if (e.type === 'done') { s('good'); say(`Course done in ${clock(e.time, 1)}`, crowd.link?.run ? 'Checking your time for the finishers board…' : `${record(e.time)} Map by Pikapoke.`, 9); } // the credit is the map's own finish message
+}
+// The server's answer about a finished run.
+function ran(e) {
+  if (!live) return; if (e.why) return say('You made it!', e.why === 'error' ? 'The finishers board could not be reached, so this run is not on it.' : 'The server could not follow this whole run, so it is not on the finishers board.', 9);
+  me.best = e.best; say(e.rank === 1 && e.record ? 'New course record!' : `You are number ${e.rank}`, `${clock(e.time, 1)}. ${e.record ? 'Your best time' : `Your best is ${clock(e.best, 1)}`}, out of ${e.total} ${e.total === 1 ? 'diver' : 'divers'} who made it to the end. Map by Pikapoke.`, 10);
+}
+// The finishers board: everyone who ever made it, fastest first.
+const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }), mine = (p, i) => crowd.mineBest?.rank === i + 1 && crowd.mineBest.best === p.time;
+const row = (p, i, more) => `<li${mine(p, i) ? ' class="me"' : ''}><em>${i + 1}</em><span><i style="background:${css(DYES[readLook(p.look)[0]][1])}"></i>${esc(p.name)}${more ? `<small>${CLASSES[p.cls]?.name || ''}, ${day(p.at)}${p.runs > 1 ? `, ${p.runs} finishes` : ''}</small>` : ''}</span><b>${clock(p.time, 1)}</b></li>`;
+let hung = null; function hall() {
+  const b = crowd.board; if (b === hung && $('hall')._m === crowd.mineBest) return; hung = b; $('hall')._m = crowd.mineBest; $('hall').hidden = !b; if (!b) return; const m = crowd.mineBest;
+  $('hallt').textContent = b.total ? `Finishers board: ${b.total}` : 'Finishers board'; $('halls').innerHTML = b.top.length ? `${m ? `<p>You are number ${m.rank} of ${m.total}, with ${clock(m.best, 1)}.</p>` : ''}<ol>${b.top.map((p, i) => row(p, i, true)).join('')}</ol>` : '<p>Nobody has made it to the end yet. The first name here could be yours.</p>';
 }
 function record(t) { const k = 'best.' + world.name, b = store.get(k); if (!b || t < b) store.set(k, t); return b && b <= t ? `Your best is ${clock(b, 1)}.` : 'New best time.'; }
 
@@ -88,7 +101,7 @@ const everyone = () => [{ id: 'me', me: true, name: me.name, look: me.look, stag
 // Held Tab: who is on which stage, from the top of the climb down, then the best times.
 function board() {
   const all = everyone(), on = stages(), at = p => on.findLast(n => n <= p.stage) ?? on[0], who = p => `<span class="${p.me ? 'me' : ''}"><i style="background:${css(DYES[p.look[0]][1])}"></i>${esc(p.name)}</span>`, best = all.filter(p => p.best).sort((a, b) => a.best - b.best).slice(0, 10);
-  html('board', `<h2>${esc(here())}</h2>${on.slice().reverse().map(n => { const l = all.filter(p => at(p) === n).sort((a, b) => !!b.me - !!a.me); return `<div class="lane${l.length ? '' : ' none'}"><b>Stage ${n}</b><div>${l.slice(0, 10).map(who).join('')}${l.length > 10 ? `<span>and ${l.length - 10} more</span>` : ''}</div></div>`; }).join('')}${best.length ? `<h3>Made it to the end</h3><ol>${best.map(p => `<li>${who(p)}<b>${clock(p.best, 1)}</b></li>`).join('')}</ol>` : ''}`);
+  html('board', `<h2>${esc(here())}</h2>${on.slice().reverse().map(n => { const l = all.filter(p => at(p) === n).sort((a, b) => !!b.me - !!a.me); return `<div class="lane${l.length ? '' : ' none'}"><b>Stage ${n}</b><div>${l.slice(0, 10).map(who).join('')}${l.length > 10 ? `<span>and ${l.length - 10} more</span>` : ''}</div></div>`; }).join('')}${crowd.board ? `<h3>Made it to the end: ${crowd.board.total}</h3>${crowd.board.top.length ? `<ol>${crowd.board.top.slice(0, 10).map((p, i) => row(p, i)).join('')}${crowd.mineBest?.rank > 10 ? row({ name: me.name, look: me.look, time: crowd.mineBest.best }, crowd.mineBest.rank - 1) : ''}</ol>` : '<p>Nobody yet.</p>'}` : best.length ? `<h3>Made it to the end</h3><ol>${best.map(p => `<li>${who(p)}<b>${clock(p.best, 1)}</b></li>`).join('')}</ol>` : ''}`);
 }
 // Names float above divers you can see. The elements are reused, so a crowd costs little.
 const tags = new Map();
@@ -117,10 +130,12 @@ function portrait(now) { // a slow drift around your own diver, kept to the righ
 }
 // Is anyone close, or in plain sight? If not, nobody needs my every move, only roughly where I am for the map.
 let looked = 0; function watched(now) { if (now < looked) return; looked = now + 250; crowd.quiet = !crowd.list.some(d => d.alive && (Math.hypot(...d.p.map((x, i) => x - me.p[i])) < 1000 || world.trace(me.p, d.p).f === 1)); }
+let begun = null;
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; if (!me) return;
   if (live) command(me, dt); else me.cmd = { slot }; game.step(dt); crowd.update(); game.crowd = crowd.list; crowd.tell(me); watched(now); crowd.share(me, !live);
-  for (const e of [...game.events.splice(0), ...crowd.events.splice(0)]) { if (e.type === 'finished') { if (live) feed(`<b>${esc(e.p.name)}</b> finished. Best ${clock(e.best, 1)}`); } else event(e); }
+  for (const e of [...game.events.splice(0), ...crowd.events.splice(0)]) { if (e.type === 'made') { if (live) feed(`<b>${esc(e.name)}</b> made it to the end in ${clock(e.time, 1)}. Number ${e.rank}`); } else if (e.type === 'ran') ran(e); else if (e.type === 'finished') { if (live) feed(`<b>${esc(e.p.name)}</b> finished. Best ${clock(e.best, 1)}`); } else event(e); }
+  if (me.run.start !== begun) { begun = me.run.start; if (begun !== null) { crowd.share(me, !live, true); crowd.run(0); } } hall();
   if (live) coach.update(dt, me, keys, pads); const cam = live ? eyes(dt) : portrait(now); view.pace(dt); view.draw(dt, live ? me : null, cam); names(cam, !live); map.draw(everyone(), now); if (live) hud(dt); else { card(); set('count', here()); $('count').className = crowd.state; }
 }
 setInterval(() => { if (document.hidden && me) { crowd.tell(me); crowd.share(me, true); } }, 1000); // a hidden tab stops drawing, but its diver stays in the world

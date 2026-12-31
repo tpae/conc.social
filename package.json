@@ -2,10 +2,11 @@
   "name": "conc-social",
   "version": "0.1.0",
   "private": true,
+  "engines": { "node": ">=22.13" },
   "type": "module",
   "scripts": {
     "start": "node serve.mjs", "host": "HOST=0.0.0.0 node serve.mjs", "bake": "node bake.mjs", "deploy": "npx wrangler@4 deploy",
-    "test": "node test/engine.mjs && node test/net.mjs"
+    "test": "node test/engine.mjs && node test/board.mjs && node test/net.mjs"
   },
   "devDependencies": {
     "three": "^0.188.0"
