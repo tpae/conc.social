@@ -53,6 +53,7 @@ Settings for Node: `PORT`, `HOST`, `BOARD`. On claude.ai the page uses the artif
 - `src/progress.js`: the map of the climb, with everyone on it
 - `src/touch.js`: the thumbstick, buttons and tilt for phones and tablets; `src/assist.js`: launch and steering help; `src/foresee.js`: where you will land; `src/arrange.js`: moving and resizing the buttons
 - `src/ink.js`: the comic look: pen lines, flat light, outlines and shouts. Settings has the older retro looks too
+- `src/pbr.js`: the realistic look: colour, relief, roughness and metal for every surface, made on the graphics chip, with reflections captured from the map
 - `src/coach.js`: the first-dive lesson
 - `src/diver.js`, `src/dress.js`: the divers' shapes and animation, and what they can wear
 - `src/bsp.js`: reads zip, BSP v30 and WAD3; collision, lightmaps, map entities

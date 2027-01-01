@@ -1,0 +1,135 @@
+// The realistic look: physically based materials. Every surface gets colour, relief, roughness and metal, made on the graphics chip when the look is chosen,
+// so there is nothing to download. Light is the map's own baked light plus the sun; reflections are captured from the map itself, once by every stage and pool.
+import * as T from 'three'; import { paint } from './paint.js'; import { SEA, MURK } from './water.js'; import { METALS } from './dress.js';
+const rgb = h => [h >> 16, h >> 8 & 255, h & 255].map(x => x / 255);
+
+// ---- which recipe a texture uses: same names as in paint.js, so the looks agree on what is what ----
+const [STONE, SNOW, CONCRETE, PLATE, TILE, PLAIN, GRIT, ROCK, WOOD, PANEL, PICTURE] = Array(11).keys();
+function recipe(t) {
+  const n = t.name.toLowerCase(), q = (k, c, x = 0) => ({ k, c: rgb(c), x });
+  if (/^snow/.test(n)) return q(SNOW, 0xe8eff5); if (t.data) return q(PICTURE, 0, .6);
+  if (/^sign|exit|light|lgt|ladder|telepad|glass|grate|tension|fence|stripe|bumper|pinup|poster|crate|ammo|comp|vend|cab|popdog|butt|clock|gear|scrn|silo/.test(n)) return q(PICTURE, 0, /ladder|grate|tension|fence|telepad|silo|gear/.test(n) ? 1 : 0);
+  if (/^(white|yellow|black|fade)/.test(n)) return q(PLAIN, { w: 0xe9e6dc, y: 0xe8c84a, b: 0x1b2023, f: 0x6d8790 }[n[0]]);
+  if (/grvl|sand|dirt/.test(n)) return q(GRIT, 0x8a7c64); if (/rk\d|rock/.test(n)) return q(ROCK, 0x80766a); if (/wall6|wall0\d|brick/.test(n)) return q(STONE, /crete/.test(n) ? 0x8f8b82 : 0x94856f);
+  if (/wood|brd/.test(n)) return q(WOOD, 0x84603c); if (/flr|flatbed|tile/.test(n)) return q(TILE, /lab|cch/.test(n) ? 0x9aa39e : 0x7f7d75); if (/ceil/.test(n)) return q(PANEL, 0xa8a595);
+  if (/dr\d|_dr|door|steel|metal|generic|c2a4|c1a4|bab|drkmt|elev|pan|tnnl_sw/.test(n)) return q(PLATE, /drkmt/.test(n) ? 0x50585a : 0x7d8582, /^-|tnnl/.test(n) ? .5 : .28);
+  return q(CONCRETE, /fifties|eastpl/.test(n) ? 0xa09a7e : 0x98938a, /crete/.test(n) ? 1 : 0);
+}
+// uv runs 0..1 over one repeat and everything wraps. Heights are in texels, about one map unit each, so slopes come out true.
+const MAKE = `precision highp float; uniform sampler2D src; uniform int kind; uniform int part; uniform vec2 sz; uniform vec3 base; uniform float x; uniform float seed; varying vec2 v;
+float hs(vec2 i, vec2 n, float s){ i = mod(i, n); vec3 p = fract(vec3(i.xyx) * .1031 + (s + seed) * .0173); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+float vn(vec2 p, vec2 n, float s){ vec2 i = floor(p), f = p - i; f = f * f * f * (f * (f * 6. - 15.) + 10.); return mix(mix(hs(i, n, s), hs(i + vec2(1, 0), n, s), f.x), mix(hs(i + vec2(0, 1), n, s), hs(i + 1., n, s), f.x), f.y); }
+float fbm(vec2 u, vec2 n, float s, int o){ float a = .5, t = 0., k = 0.; for (int i = 0; i < 7; i++) { if (i >= o) break; t += a * vn(u * n, n, s + float(i) * 7.); k += a; a *= .5; n *= 2.; } return t / k; }
+vec3 pits(vec2 u, vec2 n, float s){ vec2 p = u * n, c = floor(p), f = p - c; float d = 9., id = 0.; for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) { vec2 g = vec2(i, j), o = vec2(hs(c + g, n, s), hs(c + g, n, s + 3.)) * .7 + .15; float e = length(g + o - f); if (e < d) { d = e; id = hs(c + g, n, s + 5.); } } return vec3(d, id, 0.); }
+struct M { vec3 c; float h, r, m, o, a; };
+M make(vec2 u){
+  M q = M(base, 0., .8, 0., 1., 1.); vec2 n = max(vec2(1.), floor(sz / 32. + .5)); float wide = fbm(u, n, 1., 4), mid = fbm(u, n * 4., 2., 4), fine = fbm(u, n * 16., 3., 2);
+  if (kind == 0) { // cut stone blocks in courses, chipped edges, deep sandy joints
+    float rows = max(2., floor(sz.y / 32. + .5)), cols = max(2., floor(sz.x / 42. + .5)); vec2 w = u + (vec2(fbm(u, n * 3., 11., 3), fbm(u, n * 3., 12., 3)) - .5) * 3. / sz; float y = w.y * rows, j = floor(y), px = w.x * cols + hs(vec2(j, 0.), vec2(rows, 1.), 4.), i = floor(px);
+    vec2 N = vec2(cols, rows); float e0 = i + (hs(vec2(i, j), N, 5.) - .5) * .6; if (px < e0) { i -= 1.; e0 = i + (hs(vec2(i, j), N, 5.) - .5) * .6; } float e1 = i + 1. + (hs(vec2(i + 1., j), N, 5.) - .5) * .6; if (px > e1) { i += 1.; e0 = e1; e1 = i + 1. + (hs(vec2(i + 1., j), N, 5.) - .5) * .6; }
+    vec2 d = vec2(min(px - e0, e1 - px) * sz.x / cols, min(y - j, j + 1. - y) * sz.y / rows), z = max(3.6 - d, 0.); float edge = 3.6 - length(z) + (mid - .5) * 2.4, in_ = smoothstep(.2, 2.4, edge), id = hs(vec2(i, j), N, 6.), id2 = hs(vec2(i, j), N, 7.);
+    float face = (wide - .5) * 2.8 + (mid - .5) * 1.9 + (fine - .5) * .7 - smoothstep(.62, .8, fbm(u, n * 5., 13., 3)) * 1.1; vec2 lean = (vec2(id, id2) - .5) * .05 * sz / N * (fract(vec2(px, y)) - .5);
+    q.h = mix(-1.4 + (fine - .5) * .8, 1.6 + id * 1. + face + lean.x + lean.y, in_); vec3 st = base * (.74 + id * .42) * mix(vec3(1.06, .99, .88), vec3(.93, .99, 1.05), id2); st *= .72 + wide * .34 + mid * .28; st = mix(st, st * vec3(.62, .68, .55), smoothstep(.56, .78, fbm(u, n, 17., 5)) * .55);
+    q.c = mix(base * vec3(.66, .63, .58) * (.75 + fine * .5), st, in_); q.r = mix(.96, .66 + mid * .3 - id * .1, in_); q.o = mix(.5, 1., smoothstep(-.5, 3.6, edge)) * (.8 + .2 * smoothstep(.25, .6, mid));
+  } else if (kind == 1) { // packed snow with a few glassy, wind-polished patches
+    vec2 k = max(vec2(2.), sz / 64.); float a = fbm(u, k, 1., 5), b = fbm(u + .31, k, 9., 4), ice = smoothstep(.56, .68, b); q.h = (a - .5) * 20. * (1. - ice * .5) + (mid - .5) * 1.9 * (1. - ice) + (fine - .5) * .7 * (1. - ice); q.c = mix(base * (.84 + a * .14), vec3(.6, .74, .83), ice * .6); q.r = mix(.72 + fine * .2, .16 + mid * .16, ice); q.o = .86 + .14 * smoothstep(.3, .55, a);
+  } else if (kind == 2) { // poured concrete: form seams and tie holes on walls, cracks on floors
+    vec3 p = pits(u, sz / 5., 21.); float hole = smoothstep(.2, .1, p.x) * step(.72, p.y); q.h = (wide - .5) * 1.1 + (mid - .5) * .6 + (fine - .5) * .3 - hole * 1.1; q.c = base * (.74 + wide * .36 + mid * .16) * (1. - hole * .35); q.r = .62 + mid * .28; q.o = 1. - hole * .4;
+    if (x < .5) { vec2 g = max(vec2(1.), floor(sz / vec2(96., 80.) + .5)), c = u * g, f = fract(c), d = min(f, 1. - f) * sz / g; float s = min(d.x, d.y), seam = smoothstep(1.6, .5, s); vec2 t = abs(abs(f - .5) - vec2(.33, .28)) * sz / g; float tie = length(t); q.h -= seam * 1.5 + smoothstep(2.4, 1.6, tie) * 2.; q.c *= 1. - seam * .4 - smoothstep(2.6, 1.6, tie) * .45; q.o *= 1. - seam * .4 - smoothstep(3.4, 1.6, tie) * .4; float run = smoothstep(.56, .8, fbm(u * vec2(1., 1.), vec2(n.x * 6., 1.), 23., 3)); q.c *= 1. - run * .28; q.r -= run * .2; }
+    else { float k = abs(fbm(u, n, 27., 6) - .5), crack = smoothstep(.012, .002, k) * smoothstep(.45, .6, fbm(u, n, 28., 2)); q.h -= crack * 1.6; q.c *= 1. - crack * .6; vec2 d = min(u, 1. - u) * sz; float seam = smoothstep(1.8, .6, min(d.x, d.y)); q.h -= seam * 1.4; q.c *= 1. - seam * .45; q.r -= .12; }
+  } else if (kind == 3) { // steel plates: bevelled joints, domed rivets, rust creeping out of the seams
+    vec2 g = max(vec2(1.), floor(sz / 64. + .5)), f = fract(u * g), s = sz / g, d = min(f, 1. - f) * s; float e = min(d.x, d.y), joint = smoothstep(1.5, .6, e), id = hs(floor(u * g), g, 31.); vec2 c = mod(f * s, 16.) - 8.; float rv = 0.; if (min(s.x, s.y) > 30.) rv = min(length(vec2(c.x, d.y - 5.)), length(vec2(d.x - 5., c.y)));
+    float dome = min(s.x, s.y) > 30. ? sqrt(max(0., 1. - rv * rv / 3.6)) : 0., near = smoothstep(9., 0., e) * .2 + smoothstep(4., 1.5, rv) * .1 * step(30., min(s.x, s.y)), rust = smoothstep(.6, .84, fbm(u, n * 2., 33., 6) + near + x * .09), line = fbm(u, vec2(n.x * 2., sz.y * .5), 34., 2);
+    q.h = (wide - .5) * .8 - joint * 1.8 + dome * 1.3 + rust * (mid - .35) * 1.3; q.c = mix(base * 1.12 * (.86 + id * .16 + (line - .5) * .12), mix(vec3(.31, .2, .14), vec3(.5, .31, .19), mid), rust) * (1. - joint * .5); q.m = (1. - rust) * (1. - joint * .5); q.r = mix(.3 + (line - .5) * .24 + wide * .22, .88, rust); q.o = 1. - joint * .5;
+  } else if (kind == 4) { // floor tiles, worn to a dull shine
+    vec2 g = max(vec2(1.), floor(sz / 32. + .5)), f = fract(u * g), s = sz / g, d = min(f, 1. - f) * s; float e = min(d.x, d.y), gap = smoothstep(1.3, .5, e), id = hs(floor(u * g), g, 41.); q.h = -gap * 1.5 - smoothstep(3., 1.2, e) * .35 + (wide - .5) * .5 + (id - .5) * .5 + (fine - .5) * .12; q.c = base * (.82 + id * .24 + (mid - .5) * .3) * (1. - gap * .6); q.r = mix(.26 + wide * .4 + (mid - .5) * .2, .95, gap); q.o = 1. - gap * .5;
+  } else if (kind == 5) { q.h = (mid - .5) * .5 + (fine - .5) * .25; q.c = base * (.9 + wide * .2); q.r = .42 + mid * .3; }
+  else if (kind == 6) { vec3 p = pits(u, sz / 4., 51.), b = pits(u, sz / 9., 52.); float s = max(smoothstep(.5, .0, p.x) * .8, smoothstep(.45, 0., b.x) * 1.5 * step(.5, b.y)); q.h = s * 1.6 + (wide - .5) * 3. + fine * .5; q.c = base * (.55 + s * .3 + p.y * .25 + wide * .2); q.r = .9; q.o = .6 + .4 * min(1., s); }
+  else if (kind == 7) { float a = fbm(u, n, 61., 6), b = 1. - abs(fbm(u + a * .12, n * 2., 62., 5) * 2. - 1.); q.h = a * 9. + b * 3. + fine * .6; q.c = base * (.5 + a * .5 + b * .25); q.r = .82 + mid * .14; q.o = .55 + .45 * smoothstep(.3, .6, a); }
+  else if (kind == 8) { bool side = sz.x > sz.y; vec2 t = side ? u.yx : u, s = side ? sz.yx : sz; float k = max(1., floor(s.x / 24. + .5)), i = floor(t.x * k), f = fract(t.x * k), e = min(f, 1. - f) * s.x / k, id = hs(vec2(i, 0.), vec2(k, 1.), 71.), g = fbm(vec2(t.x, t.y + id), vec2(k * 12., 2.), 72., 4), gap = smoothstep(1.2, .4, e); q.h = -gap * 1.6 + (g - .5) * .9; q.c = base * (.72 + id * .3 + (g - .5) * .6) * (1. - gap * .6); q.r = .58 + g * .25; q.o = 1. - gap * .5; }
+  else if (kind == 9) { vec3 p = pits(u, sz / 4., 81.); float hole = smoothstep(.28, .18, p.x) * step(.4, p.y); vec2 d = min(u, 1. - u) * sz; float seam = smoothstep(1.6, .5, min(d.x, d.y)); q.h = -hole * 1.2 - seam * 1.6 + (fine - .5) * .3; q.c = base * (.9 + wide * .16) * (1. - hole * .5 - seam * .4); q.r = .9; q.o = 1. - hole * .4; }
+  else { vec4 t = texture2D(src, u); vec2 e = .6 / sz; vec3 s = (texture2D(src, u + e).rgb + texture2D(src, u - e).rgb + texture2D(src, u + vec2(e.x, -e.y)).rgb + texture2D(src, u + vec2(-e.x, e.y)).rgb) * .25; float l = dot(s, vec3(.35, .5, .15)); q.c = s * (.94 + mid * .12); q.a = t.a; q.h = l * 1.8 + (fine - .5) * .15; q.r = mix(.42, .5, x) + (mid - .5) * .3; q.m = step(.9, x) * .85; }
+  return q; }
+void main(){ M q = make(v); if (part == 0) { gl_FragColor = vec4(clamp(q.c, 0., 1.), kind == 10 ? q.a : q.o); return; }
+  vec2 e = .5 / sz; float hx = make(v + vec2(e.x, 0.)).h - make(v - vec2(e.x, 0.)).h, hy = make(v + vec2(0., e.y)).h - make(v - vec2(0., e.y)).h; vec3 n = normalize(vec3(-hx, -hy, 1.)); gl_FragColor = vec4(n.xy * .5 + .5, clamp(q.r, .05, 1.), q.m); }`;
+const QUAD = 'varying vec2 v; void main(){ v = uv; gl_Position = vec4(position.xy, 0., 1.); }';
+
+// ---- light ----
+const LIT = `uniform samplerCube env0; uniform samplerCube env1; uniform float envMix; uniform vec3 sun; uniform float raw;
+vec3 sky(vec3 d, float rough){ float l = rough * 6.;
+#ifdef LITE
+return textureLod(env1, d, l).rgb;
+#endif
+return mix(textureLod(env0, d, l).rgb, textureLod(env1, d, l).rgb, envMix); }
+vec2 split(float r, float nv){ vec4 k = r * vec4(-1., -.0275, -.572, .022) + vec4(1., .0425, 1.04, -.04); float a = min(k.x * k.x, exp2(-9.28 * nv)) * k.x + k.y; return vec2(-1.04, 1.04) * a + k.zw; }
+float ggx(float nh, float nl, float nv, float r){ nh = min(nh, 1.); float a = r * r, a2 = a * a, d = nh * nh * (a2 - 1.) + 1., k = a * .5; return a2 / (d * d + 1e-5) * .25 / ((nl * (1. - k) + k) * (nv * (1. - k) + k)) * nl; }
+float h3(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float blotch(vec3 p){ vec3 i = floor(p), f = p - i; f = f * f * (3. - 2. * f); vec2 o = vec2(0., 1.); return mix(mix(mix(h3(i), h3(i + o.yxx), f.x), mix(h3(i + o.xyx), h3(i + o.yyx), f.x), f.y), mix(mix(h3(i + o.xxy), h3(i + o.yxy), f.x), mix(h3(i + o.xyy), h3(i + o.yyy), f.x), f.y), f.z); }
+`, OUT = '\n#include <tonemapping_fragment>\nif (raw > .5) { vec3 c = gl_FragColor.rgb; gl_FragColor = vec4(c.r >= 0. && c.g >= 0. && c.b >= 0. ? min(c, 24.) : vec3(0.), 1.); } else { vec3 c = pow(max(gl_FragColor.rgb, 0.), vec3(1. / 2.2)); c = mix(c, haze, smoothstep(1800., 7500., z) * .28 * (1. - deep)); gl_FragColor.rgb = sink(c, z); } }';
+const WALL = MURK + LIT + `uniform sampler2D map; uniform sampler2D nrm; uniform sampler2D light; uniform float alpha; uniform float glow; uniform float cut; uniform vec3 haze; varying vec2 a; varying vec2 b; varying vec3 w; varying float z;
+void main(){ vec4 t = texture2D(map, a), s = texture2D(nrm, a); if (cut > .5 && t.a < .5) discard; float ao = cut > .5 ? 1. : t.a;
+  vec3 p1 = dFdx(w), p2 = dFdy(w), G = normalize(cross(p1, p2)), V = normalize(cameraPosition - w); vec2 u1 = dFdx(a), u2 = dFdy(a); vec3 q1 = cross(p2, G), q2 = cross(G, p1), X = q1 * u1.x + q2 * u2.x, Y = q1 * u1.y + q2 * u2.y; float k = inversesqrt(max(max(dot(X, X), dot(Y, Y)), 1e-20));
+  vec2 n = s.xy * 2. - 1.; vec3 N = normalize(X * k * n.x + Y * k * n.y + G * sqrt(max(.04, 1. - dot(n, n)))); float nv = clamp(dot(N, V), .03, 1.);
+  float big = blotch(w * .0065), old = .5;
+#ifndef LITE
+old = blotch(w * .021 + 7.);
+#endif
+float rough = clamp(s.z + (old - .5) * .16 - smoothstep(.62, .85, big) * .1, .06, 1.), metal = s.w; rough = sqrt(rough * rough + min(.12, dot(fwidth(N), fwidth(N)) * .25)); vec3 alb = pow(t.rgb, vec3(2.2)) * (.72 + big * .38 + old * .18);
+  vec3 l = texture2D(light, b).rgb; l = mix(l, vec3(dot(l, vec3(.35, .5, .15))), .3); float lum = dot(l, vec3(.35, .5, .15)), day = smoothstep(.5, .85, lum) * smoothstep(.0, .2, dot(G, sun)); l = pow(l, vec3(.75)) * 1.9 + .06;
+  if (deep > .5) { l = l * .8 + .12; if (w.z < level) l += web(w.xy * .034) * smoothstep(.3, .9, abs(G.z)) * .75 * exp(-z * .0012); }
+  vec3 E = pow(l, vec3(2.2)); E *= 1.12 / (1. + E * .3); E *= mix(vec3(.9, .98, 1.1), vec3(1.04, 1., .93), day); vec3 L = normalize(G * .45 + mix(vec3(.3, .2, .65), sun + vec3(.45, -.4, -.25), day)); float turn = clamp(max(dot(N, L), 0.) / max(dot(G, L), .25), .12, 1.9);
+  vec3 f0 = mix(vec3(.04), alb, metal), c = alb * (1. - metal * .6) * E * turn * ao; vec2 e = split(rough, nv); vec3 R = reflect(-V, N); R = normalize(mix(R, N, rough * rough * .5)); float seen = ao * clamp(lum * 2.4 + .12, 0., 1.) * clamp(1. + dot(R, G) * 1.5, 0., 1.);
+  c += sky(R, rough) * (f0 * e.x + e.y) * seen; vec3 H = normalize(V + sun); float hv = clamp(dot(H, V), 0., 1.); c += day * 2.6 * ggx(max(dot(N, H), 0.), max(dot(N, sun), 0.), nv, max(rough, .12)) * (f0 + (1. - f0) * pow(1. - hv, 5.)) * vec3(1., .95, .86);
+  float lamp = (1. - raw) * .34 / (1. + z * z / 52000.) * (1. - day * .8); c += lamp * ao * nv * (alb * (1. - metal) + f0 * min(ggx(nv, nv, nv, max(rough, .22)), 6.) * .6) * vec3(1., .93, .8);
+  c = mix(c, alb * 2.6, glow); float o = alpha < 1. ? clamp(alpha + dot(sky(R, rough) * (f0 * e.x + e.y), vec3(.33)), 0., 1.) : 1.; gl_FragColor = vec4(c, o);` + OUT;
+const WATER = MURK + LIT + `uniform float alpha; uniform vec3 haze; varying vec3 w; varying float z;
+vec2 swell(vec2 p){ vec2 g = vec2(0.); float a = 1., f = .021; for (int i = 0; i < 6; i++) { float r = float(i) * 2.4 + .6; vec2 d = vec2(cos(r), sin(r)); g += d * cos(dot(p, d) * f + time * (.7 + float(i) * .33) + sin(dot(p, d.yx) * f * .6)) * a; a *= .74; f *= 1.72; } return g * .055; }
+void main(){ vec3 G = normalize(cross(dFdx(w), dFdy(w))), V = normalize(cameraPosition - w); float flatness = abs(G.z), calm = 1. / (1. + z * .0009); vec2 s = flatness > .5 ? swell(w.xy) : swell(vec2(w.x + w.y, w.z + time * 40.)); vec3 N = normalize(G + (flatness > .5 ? vec3(-s, 0.) : vec3(s.x, s.x, s.y) * .6) * calm);
+  float nv = clamp(dot(N, V), .02, 1.), f = .02 + .98 * pow(1. - nv, 5.); vec3 R = reflect(-V, N), c; float o;
+  if (deep > .5) { float out_ = smoothstep(.62, .72, nv); vec3 T_ = refract(-V, N, 1.33); c = mix(vec3(.02, .13, .15), sky(length(T_) > .1 ? T_ : R, .05) * vec3(.7, 1., .98) * 1.3, out_); o = mix(.95, .55, out_); }
+  else { vec3 H = normalize(V + sun); float gl = ggx(max(dot(N, H), 0.), max(dot(N, sun), 0.), nv, .14); vec3 body = mix(vec3(.012, .095, .115), vec3(.03, .2, .2), smoothstep(-.06, .1, s.x + s.y)); c = body * (1. - f) + sky(R, .04) * f + min(gl, 30.) * .05; o = mix(alpha * .95, 1., f); }
+  gl_FragColor = vec4(c, clamp(o, 0., 1.));` + OUT;
+const VERT = 'attribute vec2 lm; varying vec2 a; varying vec2 b; varying vec3 w; varying float z; void main(){ a = uv; b = lm; w = position; vec4 p = modelViewMatrix * vec4(position, 1.); z = -p.z; gl_Position = projectionMatrix * p; }';
+
+// ---- divers, tools and crates: a real finish for each colour they are built from ----
+const key = c => c.toString(16), FINISH = new Map(), dim = h => new T.Color(h).multiplyScalar(.62).getHex();
+for (const [, m] of METALS) { FINISH.set(key(m), [1, .24]); FINISH.set(key(dim(m)), [1, .38]); } for (const m of [0x889090, 0xb98a3e, 0xc7703a, 0xffc93a, 0xc9a45a]) FINISH.set(key(m), [1, .28]); for (const m of [0x31383a, 0x33393a]) FINISH.set(key(m), [.8, .42]); for (const m of [0x10262e, 0x173b46]) FINISH.set(key(m), [0, .04]); for (const m of [0x45d8bd, 0x8ff5ff]) FINISH.set(key(m), [.1, .16]); for (const m of [0x2b2f36, 0x3a3631]) FINISH.set(key(m), [0, .7]);
+export const finish = c => FINISH.get(key(c.getHex())) || [0, .5]; // everything else is rubber and waxed canvas
+const twins = new Map();
+function twin(m) {
+  let r = twins.get(m); if (r) return r; const [metalness, roughness] = m.vertexColors ? [1, 1] : finish(m.color); twins.set(m, r = new T.MeshStandardMaterial({ color: m.color, vertexColors: m.vertexColors, metalness, roughness }));
+  if (m.vertexColors) r.onBeforeCompile = s => { s.vertexShader = s.vertexShader.replace('void main() {', 'attribute vec2 mr; varying vec2 vMr; void main() { vMr = mr;'); s.fragmentShader = s.fragmentShader.replace('void main() {', 'varying vec2 vMr; void main() {').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vMr.y;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMr.x;'); }; return r;
+}
+// Give everything in a group its real material, or its drawn one back.
+export function fit(root, on) { root.traverse(o => { if (!o.isMesh) return; if (on && o.material.isMeshToonMaterial) { o.toon = o.material; o.material = twin(o.material); } else if (!on && o.toon) { o.material = o.toon; o.toon = null; } }); return root; }
+
+export class Real {
+  constructor(view) { // view.parts: [{ mesh, tex, alpha, wet }], view.light: the lightmap
+    this.view = view; const r = this.r = view.r, w = view.game.world, env = w.ents.find(e => e.classname === 'light_environment'), pitch = (+env?.pitch || -50) * Math.PI / 180, yaw = (+(env?.angles || '').split(' ')[1] || 0) * Math.PI / 180; this.sun = new T.Vector3(-Math.cos(pitch) * Math.cos(yaw), -Math.cos(pitch) * Math.sin(yaw), -Math.sin(pitch));
+    this.u = { env0: { value: null }, env1: { value: null }, envMix: { value: 1 }, sun: { value: this.sun }, raw: view.raw, haze: { value: view.haze }, ...SEA }; this.made = new Map(); this.parts = view.parts; const lite = view.touch ?? matchMedia('(hover: none) and (pointer: coarse)').matches, cap = lite ? 512 : 1024, dens = lite ? 4 : 8, defines = lite ? { LITE: 1 } : {}, aniso = Math.min(8, r.capabilities.getMaxAnisotropy());
+    const cam = new T.Camera(), q = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: QUAD, fragmentShader: MAKE, uniforms: { src: { value: null }, kind: { value: 0 }, part: { value: 0 }, sz: { value: new T.Vector2() }, base: { value: new T.Vector3() }, x: { value: 0 }, seed: { value: 0 } } })), S = new T.Scene(), U = q.material.uniforms; q.frustumCulled = false; S.add(q);
+    for (const p of this.parts) {
+      if (p.wet) { p.real = new T.ShaderMaterial({ defines, transparent: true, depthWrite: false, vertexShader: VERT, fragmentShader: WATER, uniforms: { ...this.u, alpha: { value: p.alpha } } }); continue; }
+      const t = p.tex, main = this.area(t) > .01; let m = this.made.get(t); if (!m) {
+        const c = recipe(t), pic = c.k === PICTURE, src = pic ? t.data ? new T.DataTexture(t.data, t.w, t.h) : new T.CanvasTexture(paint(t)) : null; if (src) { src.flipY = false; src.wrapS = src.wrapT = T.RepeatWrapping; src.minFilter = src.magFilter = T.LinearFilter; src.needsUpdate = true; }
+        const small = Math.max(t.w, t.h) <= 32 && !pic, sz = small ? [64, 64] : [t.w, t.h], k = Math.min(pic ? lite && !main ? 2 : 4 : main ? dens : dens / 2, cap / Math.max(...sz)), W = Math.round(sz[0] * k), H = Math.round(sz[1] * k); U.src.value = src; U.kind.value = c.k; U.base.value.set(...c.c); U.x.value = c.x; U.sz.value.set(...sz); U.seed.value = [...t.name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 997, 7);
+        m = [0, 1].map(part => { const rt = new T.WebGLRenderTarget(W, H, { depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter, wrapS: T.RepeatWrapping, wrapT: T.RepeatWrapping, anisotropy: aniso }); U.part.value = part; r.setRenderTarget(rt); r.render(S, cam); return rt; }); m.cut = pic ? 1 : 0; src?.dispose(); this.made.set(t, m);
+      }
+      p.real = new T.ShaderMaterial({ defines, vertexShader: VERT, fragmentShader: WALL, side: p.alpha < 1 ? T.DoubleSide : T.FrontSide, transparent: p.alpha < 1, depthWrite: p.alpha === 1, uniforms: { ...this.u, map: { value: m[0].texture }, nrm: { value: m[1].texture }, light: { value: view.light }, alpha: { value: p.alpha }, glow: { value: /light|lgt/i.test(t.name) ? 1 : 0 }, cut: { value: m.cut } } });
+    }
+    r.setRenderTarget(null); q.geometry.dispose(); q.material.dispose();
+    this.probes = [...Object.values(w.stages).map(s => new T.Vector3(s.p[0], s.p[1], s.p[2] + 70)), ...w.waters.filter(m => Math.min(m.hi[0] - m.lo[0], m.hi[1] - m.lo[1]) > 200).map(m => new T.Vector3((m.lo[0] + m.hi[0]) / 2, (m.lo[1] + m.hi[1]) / 2, m.hi[2] + 50))].map(at => ({ at })); this.pm = new T.PMREMGenerator(r);
+  }
+  // How much of the map a texture covers, 0..1. What you hardly see gets a smaller picture.
+  area(t) { if (!this.cover) { this.cover = new Map(); let all = 0; const A = new T.Vector3(), B = new T.Vector3(), C = new T.Vector3(); for (const p of this.parts) { const P = p.mesh.geometry.attributes.position; let s = 0; for (let i = 0; i < P.count; i += 3) { A.fromBufferAttribute(P, i); B.fromBufferAttribute(P, i + 1).sub(A); C.fromBufferAttribute(P, i + 2).sub(A); s += B.cross(C).length() / 2; } all += s; this.cover.set(p.tex, (this.cover.get(p.tex) || 0) + s); } for (const [k, v] of this.cover) this.cover.set(k, v / all); } return this.cover.get(t); }
+  // Look around once from every stage and pool, and keep what was seen for the reflections.
+  capture() {
+    const V = this.view, hid = []; V.scene.traverse(o => { if (o.visible && (o.isPoints || o.isSprite || o.isMesh && !this.parts.some(p => p.mesh === o) && o !== V.dome)) { hid.push(o); o.visible = false; } }); const deep = SEA.deep.value; SEA.deep.value = 0; this.u.raw.value = 1;
+    const none = new T.WebGLCubeRenderTarget(4, { type: T.HalfFloatType }); const r = this.r; for (let f = 0; f < 6; f++) { r.setRenderTarget(none, f); r.clear(); }
+    for (const p of this.probes) { const rt = p.rt = new T.WebGLCubeRenderTarget(128, { type: T.HalfFloatType, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter }), c = new T.CubeCamera(4, 20000, rt); c.position.copy(p.at); this.u.env0.value = this.u.env1.value = none.texture; c.updateMatrixWorld(true); const auto = r.autoClear; r.autoClear = true; c.update(r, V.scene); r.autoClear = auto; p.pm = this.pm.fromCubemap(rt.texture).texture; }
+    r.setRenderTarget(null); this.u.raw.value = 0; SEA.deep.value = deep; for (const o of hid) o.visible = true; this.at = null; this.follow(V.game.me.p, 9); none.dispose();
+  }
+  // Reflections come from the nearest capture; they fade over as you move on.
+  follow(p, dt) { const d = q => (q.at.x - p[0]) ** 2 + (q.at.y - p[1]) ** 2 + (q.at.z - p[2]) ** 2, best = this.probes.reduce((a, b) => d(b) < d(a) ? b : a), u = this.u; u.envMix.value = Math.min(1, u.envMix.value + dt * 1.6); if (best !== this.at && (!this.at || u.envMix.value === 1 && d(best) < d(this.at) * .8)) { u.env0.value = (this.at || best).rt.texture; u.env1.value = best.rt.texture; u.envMix.value = this.at ? 0 : 1; this.at = best; for (const s of [this.view.scene, this.view.hands]) s.environment = best.pm; } }
+  show(on) { for (const p of this.parts) p.mesh.material = on ? p.real : p.plain; }
+}

@@ -1,13 +1,13 @@
 // The divers: how one is built, dressed and animated. Every part is a simple shape, baked into a few meshes so a crowd stays cheap.
-import * as T from 'three'; import { DYES, METALS, HATS, EYES } from './dress.js'; import { toon } from './ink.js';
+import * as T from 'three'; import { DYES, METALS, HATS, EYES } from './dress.js'; import { toon } from './ink.js'; import { finish } from './pbr.js';
 const mats = {}, PAINT = toon({ vertexColors: true });
 export function mesh(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0) { const m = new T.Mesh(geo, mats[color] ||= toon({ color })); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); return m; }
 // Joins a group of coloured shapes into one mesh.
 export function bake(...parts) {
-  const g = new T.Group(); g.add(...parts); g.updateMatrixWorld(true); const pos = [], nor = [], col = [], n = new T.Matrix3(), v = new T.Vector3();
-  g.traverse(o => { if (!o.isMesh) return; const q = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, P = q.attributes.position, N = q.attributes.normal, c = o.material.color; n.getNormalMatrix(o.matrixWorld);
-    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); pos.push(v.x, v.y, v.z); v.fromBufferAttribute(N, i).applyMatrix3(n).normalize(); nor.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); } if (q !== o.geometry) q.dispose(); o.geometry.dispose(); });
-  const geo = new T.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) geo.setAttribute(k, new T.Float32BufferAttribute(a, 3)); return new T.Mesh(geo, PAINT);
+  const g = new T.Group(); g.add(...parts); g.updateMatrixWorld(true); const pos = [], nor = [], col = [], mr = [], n = new T.Matrix3(), v = new T.Vector3();
+  g.traverse(o => { if (!o.isMesh) return; const q = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, P = q.attributes.position, N = q.attributes.normal, c = o.material.color, f = finish(c); n.getNormalMatrix(o.matrixWorld);
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); pos.push(v.x, v.y, v.z); v.fromBufferAttribute(N, i).applyMatrix3(n).normalize(); nor.push(v.x, v.y, v.z); col.push(c.r, c.g, c.b); mr.push(...f); } if (q !== o.geometry) q.dispose(); o.geometry.dispose(); });
+  const geo = new T.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) geo.setAttribute(k, new T.Float32BufferAttribute(a, 3)); geo.setAttribute('mr', new T.Float32BufferAttribute(mr, 2)); return new T.Mesh(geo, PAINT);
 }
 const ball = (r, c, x, y, z, sx = 1, sy = 1, sz = 1, n = 14) => { const m = mesh(new T.SphereGeometry(r, n, Math.ceil(n * .7)), c, x, y, z); m.scale.set(sx, sy, sz); return m; };
 const limb = (a, b, r, c, r2 = r) => { const A = new T.Vector3(...a), B = new T.Vector3(...b), m = mesh(new T.CylinderGeometry(r2, r, A.distanceTo(B), 10), c); m.position.copy(A).lerp(B, .5); m.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), B.sub(A).normalize()); return m; };
