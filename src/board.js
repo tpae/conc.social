@@ -20,14 +20,16 @@ export class Run {
 }
 // One row per player, kept for good. sql(query, ...values) returns rows, so the same code runs on Node and on Cloudflare.
 export class Board {
-  constructor(sql) { this.sql = sql; sql('CREATE TABLE IF NOT EXISTS finishers (key TEXT PRIMARY KEY, name TEXT, cls TEXT, look TEXT, time REAL, at INTEGER, runs INTEGER)'); sql('CREATE INDEX IF NOT EXISTS fastest ON finishers (time, at)'); }
-  add({ key, name, cls, look, time }, now = Date.now()) {
+  constructor(sql) { this.sql = sql; sql('CREATE TABLE IF NOT EXISTS finishers (key TEXT PRIMARY KEY, name TEXT, cls TEXT, look TEXT, time REAL, at INTEGER, runs INTEGER, help INTEGER DEFAULT 0)');
+    try { sql('SELECT help FROM finishers LIMIT 1'); } catch { sql('ALTER TABLE finishers ADD COLUMN help INTEGER DEFAULT 0'); } // boards from before touch assists
+    sql('CREATE INDEX IF NOT EXISTS fastest ON finishers (time, at)'); }
+  add({ key, name, cls, look, time, help = false }, now = Date.now()) {
     const old = this.sql('SELECT time FROM finishers WHERE key = ?', key)[0], best = !old || time < old.time;
-    if (!old) this.sql('INSERT INTO finishers VALUES (?, ?, ?, ?, ?, ?, 1)', key, name, cls, JSON.stringify(look), time, now);
-    else { this.sql('UPDATE finishers SET name = ?, look = ?, runs = runs + 1 WHERE key = ?', name, JSON.stringify(look), key); if (best) this.sql('UPDATE finishers SET time = ?, cls = ?, at = ? WHERE key = ?', time, cls, now, key); }
+    if (!old) this.sql('INSERT INTO finishers (key, name, cls, look, time, at, runs, help) VALUES (?, ?, ?, ?, ?, ?, 1, ?)', key, name, cls, JSON.stringify(look), time, now, help ? 1 : 0);
+    else { this.sql('UPDATE finishers SET name = ?, look = ?, runs = runs + 1 WHERE key = ?', name, JSON.stringify(look), key); if (best) this.sql('UPDATE finishers SET time = ?, cls = ?, at = ?, help = ? WHERE key = ?', time, cls, now, help ? 1 : 0, key); }
     return { ...this.find(key), time, record: best };
   }
-  find(key) { const r = this.sql('SELECT time, at, runs FROM finishers WHERE key = ?', key)[0]; return r ? { rank: 1 + this.sql('SELECT COUNT(*) AS n FROM finishers WHERE time < ? OR (time = ? AND at < ?)', r.time, r.time, r.at)[0].n, best: r.time, runs: r.runs, total: this.total() } : null; }
+  find(key) { const r = this.sql('SELECT time, at, runs, help FROM finishers WHERE key = ?', key)[0]; return r ? { rank: 1 + this.sql('SELECT COUNT(*) AS n FROM finishers WHERE time < ? OR (time = ? AND at < ?)', r.time, r.time, r.at)[0].n, best: r.time, runs: r.runs, help: !!r.help, total: this.total() } : null; }
   total() { return this.sql('SELECT COUNT(*) AS n FROM finishers')[0].n; }
-  top(n = 100) { return { total: this.total(), top: this.sql('SELECT name, cls, look, time, at, runs FROM finishers ORDER BY time, at LIMIT ?', n).map(r => ({ ...r, look: JSON.parse(r.look) })) }; }
+  top(n = 100) { return { total: this.total(), top: this.sql('SELECT name, cls, look, time, at, runs, help FROM finishers ORDER BY time, at LIMIT ?', n).map(r => ({ ...r, look: JSON.parse(r.look), help: !!r.help })) }; }
 }

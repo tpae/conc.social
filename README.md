@@ -21,6 +21,10 @@ Everyone who reaches the end is kept on one board, with their best time. There a
 
 On Cloudflare the board is a Durable Object with a small database. On Node it is `data/board.db` (set `BOARD` to move it): back it up, and give Docker a volume for `/app/data`.
 
+### On phones
+
+Two kinds of help are on for touch screens, and can be turned off in the menu under Touch controls. Launch help presses Jump just before a held conc bursts. Air steering presses A or D while you turn in the air. They only press buttons a player could press, so the physics, conc limits and stages are the same for everyone. A best time set with help is marked "assisted" on the finishers board. The browser reports this, so it is a courtesy and not proof.
+
 ### Put it on the internet
 
 - **Cloudflare** (fits the free plan while small): `npm run deploy`, or connect the repository under Workers & Pages. `wrangler.jsonc` and `worker.mjs` are ready.
@@ -47,7 +51,7 @@ Settings for Node: `PORT`, `HOST`, `BOARD`. On claude.ai the page uses the artif
 - `src/board.js`: the finishers board and how runs are checked
 - `src/crowd.js`, `src/wire.js`: the other divers, smooth movement, connections, message format
 - `src/progress.js`: the map of the climb, with everyone on it
-- `src/touch.js`: the thumbstick and buttons for phones and tablets
+- `src/touch.js`: the thumbstick, buttons and tilt for phones and tablets; `src/assist.js`: launch and steering help
 - `src/ink.js`: the comic look: pen lines, flat light, outlines and shouts. Settings has the older retro looks too
 - `src/coach.js`: the first-dive lesson
 - `src/diver.js`, `src/dress.js`: the divers' shapes and animation, and what they can wear
