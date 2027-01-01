@@ -10,7 +10,7 @@ export class Touch {
     for (const t of ['touchstart', 'touchend', 'contextmenu', 'gesturestart']) el.addEventListener(t, e => { if (e.cancelable) e.preventDefault(); }, { passive: false }); // no zooming, no long-press menu, no made-up mouse events
   }
   start(e) {
-    const b = e.target.closest('button'), name = b?.dataset.t; if (name === 'pause' || name === 'swap') return this.on.act(name); const left = e.clientX < innerWidth * .45 && (!b || b.classList.contains('two')), busy = left && [...this.held.values()].some(h => h.side === 'move'), side = left ? busy ? 'none' : 'move' : 'look'; if (busy && !b) return;
+    const b = e.target.closest('button'), name = b?.dataset.t; if (name === 'pause' || name === 'swap' || name === 'retry') return this.on.act(name); const left = e.clientX < innerWidth * .45 && (!b || b.classList.contains('two')), busy = left && [...this.held.values()].some(h => h.side === 'move'), side = left ? busy ? 'none' : 'move' : 'look'; if (busy && !b) return;
     try { this.el.setPointerCapture(e.pointerId); } catch {} this.held.set(e.pointerId, { side, x: e.clientX, y: e.clientY, ox: e.clientX, oy: e.clientY, t: e.timeStamp, v: 0, b, name });
     if (side === 'move') { this.stick.style.transform = `translate(${e.clientX}px,${e.clientY}px)`; this.stick.classList.add('on'); this.knob.style.transform = ''; }
     if (!b) return; if (name === 'conc') { this.conc = !this.conc; this.was = false; this.since = 0; if (this.conc) this.on.conc(); } else if (name === 'duck') this.down.duck = !this.down.duck; else { this.down[name] = true; this.late.delete(name); b.classList.add('down'); } this.show();
