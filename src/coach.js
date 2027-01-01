@@ -4,8 +4,8 @@ const key = (k, t = k) => `<kbd class="pad" data-k="${k}">${t}</kbd>`, touch = (
 const STEPS = [ // say: with a keyboard and mouse. tap: with fingers.
   { say: `Look around with the mouse, and move with ${cap('KeyW', 'W')} ${cap('KeyA', 'A')} ${cap('KeyS', 'S')} ${cap('KeyD', 'D')}`, tap: 'Move with your left thumb. Drag on the right to look', tip: 'Take your time. Your clock has not started.', done: c => c.walked > 260 },
   { say: `Jump with ${cap('Space')}`, tap: `Tap ${key('jump', 'Jump')}`, done: c => c.jumps > 0 },
-  { say: `Hold ${cap('KeyF', 'F')} to ready a conc, and keep holding. It bursts when the ring runs out`, tap: `Tap ${key('conc', 'Conc')} once to ready a conc. It bursts when the ring runs out`, done: c => c.held > 1.2 },
-  { say: `Now launch yourself: run forward holding ${cap('KeyF', 'F')}, and press ${cap('Space')} as the ring enters the orange part`, tap: `Tap ${key('conc', 'Conc')}, run forward, and tap ${key('jump', 'Jump')} when the ring turns orange`, easy: `Tap ${key('conc', 'Conc')} and run forward. The game jumps for you just before it bursts`, launch: true, tip: 'A conc multiplies the speed you already have. That is why you jump first.', done: c => c.launched },
+  { say: `Hold ${cap('KeyF', 'F')} to ready a conc, and keep holding. It bursts when the ring runs out`, tap: `Hold ${key('conc', 'Conc')} until the ring runs out and it bursts. A quick tap drops it instead`, done: c => c.held > 1.2 },
+  { say: `Now launch yourself: run forward holding ${cap('KeyF', 'F')}, and press ${cap('Space')} as the ring enters the orange part`, tap: `Hold ${key('conc', 'Conc')}, run forward, and tap the other ${key('jump', 'Jump')} when the ring turns orange`, easy: `Hold ${key('conc', 'Conc')} and run forward. The game jumps for you just before it bursts`, launch: true, tip: 'A conc multiplies the speed you already have. That is why you jump first.', done: c => c.launched },
   { say: `Crouch with ${cap('ControlLeft', 'Ctrl')} for low gaps. ${cap('KeyC', 'C')} works too`, tap: `Tap ${key('duck', 'Crouch')} for low gaps, and again to stand up`, done: c => c.ducked > .3 },
   { say: 'That is all you need. Follow the marker to stage 2', tip: 'Three concs is the most you can carry. Bags on the floor give you more.', done: c => c.t > 6 },
 ];
@@ -17,7 +17,7 @@ export class Coach {
   update(dt, me, keys, pads) {
     if (!this.on) return; if (me.run.stage > 1) return this.stop(true);
     this.t += dt; this.walked += Math.hypot(me.v[0], me.v[1]) * dt; this.held = me.prime?.kind === 'surge' ? this.held + dt : 0; this.ducked = me.duck ? this.ducked + dt : 0;
-    for (const k of this.el.querySelectorAll('kbd')) k.classList.toggle('down', !!(keys[k.dataset.k] || pads.down[k.dataset.k] || k.dataset.k === 'conc' && pads.conc));
+    for (const k of this.el.querySelectorAll('kbd')) k.classList.toggle('down', !!(keys[k.dataset.k] || pads.down[k.dataset.k]));
     if (this.good) { this.good -= dt; if (this.good <= 0) { this.good = 0; this.note = ''; this.t = this.walked = this.jumps = 0; if (++this.i >= STEPS.length) return this.stop(true); this.draw(); } return; }
     if (this.i === 3 && !me.surge && !me.prime && !this.note.startsWith('Out')) { this.note = 'Out of concs. Walk over a bag on the floor to get more.'; this.draw(); } else if (me.surge && this.note.startsWith('Out')) { this.note = ''; this.draw(); }
     if (STEPS[this.i].done(this)) { this.good = .7; this.el.querySelector('.now')?.classList.add('did'); }

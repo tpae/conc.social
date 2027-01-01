@@ -59,7 +59,7 @@ addEventListener('keydown', e => { if (!live) return; if (e.code === 'Escape') r
 addEventListener('keyup', e => { keys[e.code] = false; });
 const assist = new Assist(); let aided = false, helped = false; // did it press anything this frame, and in this run
 function command(p, dt) { const k = keys, ax = (a, b) => (k[a] ? 1 : 0) - (k[b] ? 1 : 0); p.yaw += ax('ArrowLeft', 'ArrowRight') * dt * 2.6; p.pitch = clamp(p.pitch + ax('ArrowUp', 'ArrowDown') * dt * 1.8, -1.54, 1.54);
-  p.cmd = { f: ax('KeyW', 'KeyS') || pads.f, s: ax('KeyD', 'KeyA') || pads.s, jump: k.Space || pads.down.jump, hop: opt.autohop === '1', duck: k.ControlLeft || k.ControlRight || k.ShiftLeft || k.ShiftRight || k.KeyC || pads.down.duck, fire: mouse[0] || pads.down.fire, alt: mouse[2], reload: k.KeyR, surge: k.KeyF || k.KeyE || pads.conc, can: k.KeyG || pads.down.can, slot }; pads.after(dt, p);
+  p.cmd = { f: ax('KeyW', 'KeyS') || pads.f, s: ax('KeyD', 'KeyA') || pads.s, jump: k.Space || pads.down.jump, hop: opt.autohop === '1', duck: k.ControlLeft || k.ControlRight || k.ShiftLeft || k.ShiftRight || k.KeyC || pads.down.duck, fire: mouse[0] || pads.down.fire, alt: mouse[2], reload: k.KeyR, surge: k.KeyF || k.KeyE || pads.down.conc, can: k.KeyG || pads.down.can, slot }; pads.after();
   aided = !!fingers && assist.guide(p, p.prime?.kind === 'surge' ? FUSE - game.time + p.prime.at : null, dt, { launch: opt.launch === '1', steer: opt.steer === '1' }, world.ladders.some(l => p.p.every((x, i) => x > l.lo[i] - 24 && x < l.hi[i] + 24))); helped ||= aided; }
 
 // ---- what happens ----
