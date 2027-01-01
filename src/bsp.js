@@ -217,6 +217,7 @@ export class BspWorld {
         st.push([0, 4].map(r => p[0] * tv(r) + p[1] * tv(r + 1) + p[2] * tv(r + 2) + tv(r + 3)));
       }
       if (tex.name[0] === '!' && wide && Math.max(...pts.map(p => p[2])) - Math.min(...pts.map(p => p[2])) > 1) continue; // sides of a pool sit inside its walls
+      if (tex.name[0] === '!' && wide && m.hi[2] - m.lo[2] > 4 && Math.abs(pts[0][2] - m.lo[2]) < 2) continue; // and its underside lies exactly on the floor, where the two would flicker
       const lo = [0, 1].map(k => Math.floor(Math.min(...st.map(s => s[k])) / 16)), hi = [0, 1].map(k => Math.ceil(Math.max(...st.map(s => s[k])) / 16));
       const w = hi[0] - lo[0] + 1, h = hi[1] - lo[1] + 1, lit = dv.getInt32(o + 16, true); let lx = -1, ly = 0;
       if (LT.n && lit >= 0 && lit + w * h * 3 <= LT.n && w < 256 && h < 256) {

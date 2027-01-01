@@ -24,3 +24,8 @@ for (let v = 0, l = 0; v < 4; v += .05) { assert(gain(v) >= l); l = gain(v); } a
 // A board made before touch help gets the new column, and keeps its rows.
 const db = new DatabaseSync(':memory:'), sql = (q, ...v) => db.prepare(q).all(...v); sql('CREATE TABLE finishers (key TEXT PRIMARY KEY, name TEXT, cls TEXT, look TEXT, time REAL, at INTEGER, runs INTEGER)'); sql("INSERT INTO finishers VALUES ('k', 'Old', 'skimmer', '[0,0,0,0,0,0]', 90, 1, 1)"); new Board(sql); const b = new Board(sql), add = (key, time, help) => b.add({ key, name: key, cls: 'skimmer', look: [0, 0, 0, 0, 0, 0], time, help });
 assert.equal(add('z', 80, true).help, true); assert.deepEqual(b.top().top.map(r => [r.name, r.help]), [['z', true], ['Old', false]]); assert.equal(add('z', 85, false).help, true, 'the mark belongs to the best time'); assert.equal(add('z', 70, false).help, false); console.log('assists ok');
+{ // a pool's underside lies exactly on its floor: drawn, the two flicker
+  const { BspWorld } = await import('../src/bsp.js'), { loadMap } = await import('../src/map.js'), W = new BspWorld(await loadMap(), { course: true }), wet = W.mesh().groups.filter(g => g.tex.name[0] === '!'); let top = 0;
+  for (const m of W.waters) for (const g of wet) for (let i = 0; i < g.pos.length; i += 3) { const [x, y, z] = g.pos.slice(i, i + 3); if (x < m.lo[0] || x > m.hi[0] || y < m.lo[1] || y > m.hi[1]) continue; if (Math.abs(z - m.lo[2]) < 2) throw new Error('a pool draws its underside'); if (Math.abs(z - m.hi[2]) < 2) top++; }
+  if (!top) throw new Error('no water surface is drawn'); console.log('pool surfaces ok');
+}
